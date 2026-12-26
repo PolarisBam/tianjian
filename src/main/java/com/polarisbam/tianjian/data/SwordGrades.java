@@ -32,7 +32,7 @@ public final class SwordGrades {
 
     private static SwordData grade(int tier, BladeType bladeType, int dmgMin, int dmgMax, int spirit) {
         return new SwordData(tier, spirit, 0, bladeType, 0, 0, 0, 0,
-                SwordTier.fromIndex(tier).swift(), 0, 0, 0, dmgMin, dmgMax);
+                SwordTier.fromIndex(tier).swift(), 0, 0, 0, dmgMin, dmgMax).clampSpirit();
     }
 
     /**
@@ -56,6 +56,6 @@ public final class SwordGrades {
     private static SwordData withTier(SwordData data, int tier) {
         return new SwordData(tier, data.spirit(), data.spiritFloor(), data.bladeType(), data.swordLevel(),
                 data.swordHeart(), data.spiritRhyme(), data.edge(), data.swift(), data.guard(),
-                data.minForgeTimes(), data.speedForgeTimes(), data.dmgMin(), data.dmgMax());
+                data.minForgeTimes(), data.speedForgeTimes(), data.dmgMin(), data.dmgMax()).clampSpirit();
     }
 }

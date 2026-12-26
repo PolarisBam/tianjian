@@ -63,6 +63,7 @@ public final class TianjianCommands {
                 .then(Commands.argument("value", IntegerArgumentType.integer(0, SwordTier.count() - 1))
                         .executes(context -> setTier(context, IntegerArgumentType.getInteger(context, "value")))));
         set.then(intSetCommand("spirit", 0, 100, IntField.SPIRIT));
+        set.then(intSetCommand("spiritFloor", 0, 100, IntField.SPIRIT_FLOOR));
         set.then(intSetCommand("dmgMin", 1, 1000, IntField.DMG_MIN));
         set.then(intSetCommand("dmgMax", 1, 1000, IntField.DMG_MAX));
         LiteralArgumentBuilder<CommandSourceStack> damage = Commands.literal("damage");
@@ -83,6 +84,23 @@ public final class TianjianCommands {
         bladeType.then(Commands.literal("mo").executes(context -> setBladeType(context, BladeType.MO)));
         set.then(bladeType);
         root.then(set);
+
+        LiteralArgumentBuilder<CommandSourceStack> kit = Commands.literal("kit")
+                .requires(source -> source.hasPermission(2))
+                .executes(context -> TianjianDebugTools.giveKit(context.getSource(), false));
+        kit.then(Commands.literal("--clear")
+                .executes(context -> TianjianDebugTools.giveKit(context.getSource(), true)));
+        root.then(kit);
+
+        LiteralArgumentBuilder<CommandSourceStack> dummy = Commands.literal("dummy")
+                .requires(source -> source.hasPermission(2))
+                .executes(context -> TianjianDebugTools.spawnDummies(context.getSource(), 2));
+        dummy.then(Commands.literal("clear")
+                .executes(context -> TianjianDebugTools.clearDummies(context.getSource())));
+        dummy.then(Commands.argument("count", IntegerArgumentType.integer(1, 8))
+                .executes(context -> TianjianDebugTools.spawnDummies(context.getSource(),
+                        IntegerArgumentType.getInteger(context, "count"))));
+        root.then(dummy);
 
         event.getDispatcher().register(root);
         TianjianMod.LOGGER.info("[tianjian] command /tianjian registered");
@@ -199,7 +217,7 @@ public final class TianjianCommands {
         BladeType oldBlade = data.bladeType();
         SwordData retyped = new SwordData(data.tier(), data.spirit(), data.spiritFloor(), newBlade,
                 data.swordLevel(), data.swordHeart(), data.spiritRhyme(), data.edge(), data.swift(), data.guard(),
-                data.minForgeTimes(), data.speedForgeTimes(), data.dmgMin(), data.dmgMax());
+                data.minForgeTimes(), data.speedForgeTimes(), data.dmgMin(), data.dmgMax()).clampSpirit();
         SwordData updated = newBlade == BladeType.TIAN
                 ? retyped.withBase(0, 6, 10, 0, 0)
                 : retyped;
@@ -220,6 +238,7 @@ public final class TianjianCommands {
     private enum IntField {
         TIER("tier"),
         SPIRIT("spirit"),
+        SPIRIT_FLOOR("spiritFloor"),
         DMG_MIN("dmgMin"),
         DMG_MAX("dmgMax"),
         SWIFT("swift"),
@@ -238,6 +257,7 @@ public final class TianjianCommands {
             return switch (this) {
                 case TIER -> data.tier();
                 case SPIRIT -> data.spirit();
+                case SPIRIT_FLOOR -> data.spiritFloor();
                 case DMG_MIN -> data.dmgMin();
                 case DMG_MAX -> data.dmgMax();
                 case SWIFT -> data.swift();
@@ -249,6 +269,14 @@ public final class TianjianCommands {
         }
 
         private SwordData with(SwordData data, int value) {
+            if (this == SPIRIT_FLOOR) {
+                return data.withSpiritFloor(value);
+            }
+            if (this == SPIRIT || this == SWIFT) {
+                int spirit = this == SPIRIT ? value : data.spirit();
+                int swift = this == SWIFT ? value : data.swift();
+                return data.withBase(data.tier(), data.dmgMin(), data.dmgMax(), spirit, swift);
+            }
             int tier = this == TIER ? value : data.tier();
             int spirit = this == SPIRIT ? value : data.spirit();
             int dmgMin = this == DMG_MIN ? value : data.dmgMin();
@@ -259,7 +287,8 @@ public final class TianjianCommands {
             int edge = this == EDGE ? value : data.edge();
             int guard = this == GUARD ? value : data.guard();
             return new SwordData(tier, spirit, data.spiritFloor(), data.bladeType(), data.swordLevel(), swordHeart,
-                    spiritRhyme, edge, swift, guard, data.minForgeTimes(), data.speedForgeTimes(), dmgMin, dmgMax);
+                    spiritRhyme, edge, swift, guard, data.minForgeTimes(), data.speedForgeTimes(), dmgMin, dmgMax)
+                    .clampSpirit();
         }
     }
 

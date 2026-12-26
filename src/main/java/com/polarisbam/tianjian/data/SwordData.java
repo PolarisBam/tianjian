@@ -116,8 +116,16 @@ public record SwordData(
      * R-016: replaces only the five base fields (tier / dmgMin / dmgMax / spirit / swift); growth fields stay untouched.
      */
     public SwordData withBase(int tier, int dmgMin, int dmgMax, int spirit, int swift) {
-        return new SwordData(tier, spirit, spiritFloor, bladeType, swordLevel, swordHeart,
+        int floor = Math.min(spiritFloor, spirit);
+        return new SwordData(tier, spirit, floor, bladeType, swordLevel, swordHeart,
                 spiritRhyme, edge, swift, guard, minForgeTimes, speedForgeTimes, dmgMin, dmgMax);
+    }
+
+    /** R-017：设置灵性下限并把下限夹到当前 spirit，始终维持 spiritFloor <= spirit。 / Sets the spirit floor, clamped to current spirit so the invariant always holds. */
+    public SwordData withSpiritFloor(int newFloor) {
+        int floor = Math.max(0, Math.min(newFloor, spirit));
+        return new SwordData(tier, spirit, floor, bladeType, swordLevel, swordHeart,
+                spiritRhyme, edge, swift, guard, minForgeTimes, speedForgeTimes, dmgMin, dmgMax).clampSpirit();
     }
 
     /**
@@ -159,7 +167,7 @@ public record SwordData(
         return new SwordData(
                 head.tier(), head.spirit(), head.spiritFloor(), head.bladeType(), head.swordLevel(), head.swordHeart(),
                 tail.spiritRhyme(), tail.edge(), tail.swift(), tail.guard(), tail.minForgeTimes(), tail.speedForgeTimes(),
-                damage.dmgMin(), damage.dmgMax());
+                damage.dmgMin(), damage.dmgMax()).clampSpirit();
     }
 
     /** 前 6 个字段的传输中间体。 / Transport carrier for the first 6 fields. */
