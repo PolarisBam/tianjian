@@ -6,16 +6,15 @@ import com.polarisbam.tianjian.combat.KillMeritHook;
 import com.polarisbam.tianjian.command.TianjianCommands;
 import com.polarisbam.tianjian.registry.ModComponents;
 import com.polarisbam.tianjian.registry.SwordItems;
+import com.polarisbam.tianjian.registry.TianjianCreativeTabs;
 import com.polarisbam.tianjian.state.ModAttachments;
 import com.polarisbam.tianjian.state.PlayerPathLoginHook;
-import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
-import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.registries.DeferredItem;
 import org.slf4j.Logger;
 
@@ -44,10 +43,10 @@ public class TianjianMod {
         // 玩家状态 Attachment 注册表（组件之后、物品之前）。
         // Player-state attachment registry (after components, before items).
         ModAttachments.ATTACHMENT_TYPES.register(modEventBus);
-        // 十二把剑的物品注册表（一张表镜像注册），并把它们放进原版“战斗”创造模式页签。
-        // Attach the twelve-sword item registry and add all of them to the vanilla Combat creative tab.
+        // 十二把剑的物品注册表（一张表镜像注册）与独立“天剑”创造页签。
+        // Attach the twelve-sword item registry and the dedicated Tianjian creative tab.
         SwordItems.register(modEventBus);
-        modEventBus.addListener(TianjianMod::onBuildCreativeModeTabContents);
+        TianjianCreativeTabs.register(modEventBus);
 
         // 游戏总线的受伤前事件：接上第一条伤害链。
         // Pre-damage event on the game bus: hook up the first damage chain.
@@ -68,15 +67,4 @@ public class TianjianMod {
         LOGGER.info("[{}] common setup done", MODID);
     }
 
-    /**
-     * 构建创造模式页签内容时调用：把十二把剑全部放入原版“战斗”页签。
-     * Called when creative tab contents are built: add all twelve swords to the vanilla Combat tab.
-     */
-    private static void onBuildCreativeModeTabContents(BuildCreativeModeTabContentsEvent event) {
-        if (CreativeModeTabs.COMBAT.equals(event.getTabKey())) {
-            for (DeferredItem<Item> item : SwordItems.ALL) {
-                event.accept(item.get());
-            }
-        }
-    }
 }

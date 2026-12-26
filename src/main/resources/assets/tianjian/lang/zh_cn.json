@@ -3,6 +3,7 @@
   "tianjian.configuration.section.tianjian.common.toml": "天剑 配置",
   "tianjian.configuration.section.tianjian.common.toml.title": "天剑 配置",
   "tianjian.configuration.enableDebugLog": "输出调试日志",
+  "itemGroup.tianjian.main": "天剑",
   "item.tianjian.broken_sword": "断锋",
   "item.tianjian.sufeng_sword": "素锋",
   "item.tianjian.hanya_sword": "寒鸦",
