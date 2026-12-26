@@ -1,0 +1,206 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+    id 'net.neoforged.moddev' version '2.0.149'
+    id 'idea'
+}
+
+tasks.named('wrapper', Wrapper).configure {
+    // 在这里固定 wrapper 的配置，这样更新 gradle-wrapper.properties 时不必每次手动改。
+    // 改成 Wrapper.DistributionType.ALL 会连同 Gradle 源码和文档一起下载（鼠标悬停时能看到源码），
+    // 但 Gradle 的体积会明显变大。如果确实要改成 ALL，改完之后需要再执行两次 Gradle 的 wrapper 任务，
+    // 并检查 gradle/wrapper/gradle-wrapper.properties 里的 distributionUrl 是否已经指向 `-all`。
+    distributionType = Wrapper.DistributionType.BIN
+}
+
+version = mod_version
+group = mod_group_id
+
+sourceSets.main.resources {
+    // 纳入数据生成器产出的资源
+    srcDir('src/generated/resources')
+
+    // 从最终产物中排除仅开发时使用的资源
+    exclude("**/*.bbmodel") // BlockBench 工程文件
+    exclude("src/generated/**/.cache") // 数据生成的缓存文件
+}
+
+repositories {
+    // 无代理环境：把插件自动注入的官方 Maven 地址统一改写到 NeoForged 官方 CDN 镜像
+    // （maven.neoforged.net 在国内常超时，neoforged.forgecdn.net 内容完全一致）
+    all { ArtifactRepository repo ->
+        if (repo instanceof MavenArtifactRepository) {
+            String u = repo.url.toString()
+            if (u.contains('maven.neoforged.net')) {
+                repo.url = uri(u.replace('maven.neoforged.net', 'neoforged.forgecdn.net'))
+            }
+        }
+    }
+
+    // 如果下面的依赖需要额外的仓库，在这里添加
+    maven { url = "https://libraries.minecraft.net/" }
+    // 优先用 forgecdn 镜像
+    maven { url = "https://neoforged.forgecdn.net/releases" }
+    maven { url = "https://neoforged.forgecdn.net/mojang-meta" }
+    // 如果需要快照版再加：maven { url = "https://neoforged.forgecdn.net/snapshots" }
+    // 通用依赖兜底（JEI / KubeJS 之类的第三方库很多在 Central），离线构建时不会联网，留着不花钱
+    mavenCentral()
+}
+
+base {
+    archivesName = mod_id
+}
+
+// Mojang 在 1.21.1 面向玩家发布的是 Java 21，因此模组也应使用 Java 21。
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+neoForge {
+    // 指定使用的 NeoForge 版本
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    // 这一行是可选的，访问转换器（Access Transformer）会被自动检测
+    // accessTransformers = project.files('src/main/resources/META-INF/accesstransformer.cfg')
+
+    // 默认的运行配置，可按需调整、删除或复制
+    runs {
+        client {
+            client()
+            // 要加载 GameTest 的命名空间列表，逗号分隔；留空表示加载全部命名空间
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        server {
+            server()
+            programArgument '--nogui'
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        // 该运行配置会启动 GameTestServer，跑完所有已注册的 GameTest 后退出。
+        // 默认情况下，没有提供任何 GameTest 时服务端会崩溃。
+        // 其它运行配置也会默认启用 GameTest 系统，可通过 /test 命令使用。
+        gameTestServer {
+            type = "gameTestServer"
+            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+        }
+
+        data {
+            data()
+            // 覆盖上面 configureEach 中设置的 workingDirectory 的示例，需要时取消注释
+            // gameDirectory = project.file('run-data')
+
+            // 指定数据生成使用的 modid、产物输出位置，以及已有资源的查找位置
+            programArguments.addAll '--mod', project.mod_id, '--all', '--output', file('src/generated/resources/').getAbsolutePath(), '--existing', file('src/main/resources/').getAbsolutePath()
+        }
+
+        // 以下设置对上面所有运行配置生效
+        configureEach {
+            // userdev 环境下推荐的日志标记
+            // 这些标记可按需增删，用逗号分隔。
+            // "SCAN"：模组扫描。
+            // "REGISTRIES"：触发注册表事件。
+            // "REGISTRYDUMP"：输出所有注册表内容。
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+
+            // 控制台推荐的日志级别
+            // 各日志级别的说明可参考：
+            // https://stackoverflow.com/questions/2031163/when-to-use-the-different-log-levels
+            logLevel = org.slf4j.event.Level.DEBUG
+        }
+    }
+
+    mods {
+        // 定义模组与源码集的绑定关系
+        // 游戏依靠这里的信息判断哪些源码属于哪个模组
+        // 多模组项目应每个模组定义一项
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+// 建立名为 'localRuntime' 的依赖配置。
+// 声明仅在运行时测试需要、但属于“可选”的依赖时应使用它而不是 'runtimeOnly'，
+// 这样依赖本模组的项目不会把该依赖一并拉取过去。
+configurations {
+    runtimeClasspath.extendsFrom localRuntime
+}
+
+dependencies {
+    // 以 JEI 为例的可选模组依赖
+    // JEI 的 API 只在编译期使用，运行时使用完整的 JEI 产物
+    // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
+    // compileOnly "mezz.jei:jei-${mc_version}-neoforge-api:${jei_version}"
+    // 完整版本加到 localRuntime 而不是 runtimeOnly，这样不会对外发布这条依赖
+    // localRuntime "mezz.jei:jei-${mc_version}-neoforge:${jei_version}"
+
+    // 以 ./libs 下的模组 jar 作为依赖的示例（配合 flatDir 仓库）
+    // 对应文件 ./libs/coolmod-${mc_version}-${coolmod_version}.jar
+    // 查找时会忽略 group id —— 本例中 group id 为 "blank"
+    // implementation "blank:coolmod-${mc_version}:${coolmod_version}"
+
+    // 以文件形式声明模组依赖的示例
+    // implementation files("libs/coolmod-${mc_version}-${coolmod_version}.jar")
+
+    // 以同级或子项目作为依赖的示例：
+    // implementation project(":myproject")
+
+    // 更多资料：
+    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
+    // http://www.gradle.org/docs/current/userguide/dependency_management.html
+}
+
+// 这段代码会展开指定资源目标中所有已声明的替换占位符。
+// 缺少某个属性会直接报错。属性使用 Groovy 的 ${} 语法展开。
+var generateModMetadata = tasks.register("generateModMetadata", ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from "src/main/templates"
+    into "build/generated/sources/modMetadata"
+}
+// 把 generateModMetadata 的输出作为构建的输入目录
+// 这样无论用 Gradle 构建还是在 IDE 中构建都能生效。
+sourceSets.main.resources.srcDir generateModMetadata
+// 让 generateModMetadata 在每次项目重载时自动执行，避免手动运行
+neoForge.ideSyncTask generateModMetadata
+
+// 使用 maven-publish 插件发布产物的示例配置
+publishing {
+    publications {
+        register('mavenJava', MavenPublication) {
+            from components.java
+        }
+    }
+    repositories {
+        maven {
+            url "file://${project.projectDir}/repo"
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8' // Java 编译统一使用 UTF-8 编码
+}
+
+// IDEA 不再自动下载依赖的源码包和 javadoc 包，这里显式开启该行为。
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}
