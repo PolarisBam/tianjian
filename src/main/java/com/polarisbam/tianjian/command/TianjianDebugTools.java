@@ -28,7 +28,6 @@ import net.neoforged.neoforge.registries.DeferredItem;
  * Kit and dummy debug helpers (sword kits and target dummies); command registration stays in TianjianCommands.
  */
 public final class TianjianDebugTools {
-    private static final String DUMMY_NAME = "训练木桩";
     private static final double DUMMY_HEALTH = 1024.0;
     private static final double DUMMY_RADIUS = 16.0;
 
@@ -112,8 +111,9 @@ public final class TianjianDebugTools {
             zombie.addEffect(new MobEffectInstance(MobEffects.FIRE_RESISTANCE, Integer.MAX_VALUE, 0, false, false, false));
             zombie.setPersistenceRequired();
             zombie.setInvulnerable(false);
-            zombie.setCustomName(Component.literal(DUMMY_NAME));
+            zombie.setCustomName(Component.literal(TianjianTags.DUMMY_NAME));
             zombie.setCustomNameVisible(true);
+            zombie.addTag(TianjianTags.DUMMY);
             zombie.setCanPickUpLoot(false);
             for (EquipmentSlot slot : EquipmentSlot.values()) {
                 zombie.setItemSlot(slot, ItemStack.EMPTY);
@@ -150,18 +150,26 @@ public final class TianjianDebugTools {
         return spawned;
     }
 
-    /** 清掉玩家半径 16 格内所有名为“训练木桩”的僵尸木桩。 / Removes all 训练木桩 zombies within 16 blocks of the player. */
+    /** 清掉半径16格内所有木桩：tag 优先，名字兜底兼容 R-017 之前的旧木桩。 / Clears dummies within 16 blocks, by tag with a legacy-name fallback. */
     public static int clearDummies(CommandSourceStack source) throws CommandSyntaxException {
         ServerPlayer player = source.getPlayerOrException();
         ServerLevel level = (ServerLevel) player.level();
         AABB area = player.getBoundingBox().inflate(DUMMY_RADIUS);
         List<Zombie> dummies = level.getEntitiesOfClass(Zombie.class, area,
-                zombie -> zombie.getCustomName() != null && DUMMY_NAME.equals(zombie.getCustomName().getString()));
+                zombie -> zombie.getTags().contains(TianjianTags.DUMMY)
+                        || (zombie.getCustomName() != null
+                        && TianjianTags.DUMMY_NAME.equals(zombie.getCustomName().getString())));
+        int legacy = 0;
         for (Zombie zombie : dummies) {
+            if (!zombie.getTags().contains(TianjianTags.DUMMY)) {
+                legacy++;
+            }
             zombie.discard();
         }
         final int cleared = dummies.size();
-        source.sendSuccess(() -> Component.literal("已清除 " + cleared + " 只训练木桩"), false);
+        final int legacyCount = legacy;
+        source.sendSuccess(() -> Component.literal(
+                "已清除 " + cleared + " 只训练木桩（其中 " + legacyCount + " 只为旧版无标签）"), false);
         return cleared;
     }
 }

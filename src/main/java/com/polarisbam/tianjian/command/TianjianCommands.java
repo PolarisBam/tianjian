@@ -144,6 +144,15 @@ public final class TianjianCommands {
             source.sendFailure(Component.literal("无法更新主手物品"));
             return 0;
         }
+        if (field == IntField.SPIRIT_FLOOR && updated.spiritFloor() != value) {
+            final int actual = updated.spiritFloor();
+            final int requested = value;
+            final int currentSpirit = data.spirit();
+            source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                    "已更新 spiritFloor：%d → %d（请求 %d，已按当前灵性 %d 夹取）",
+                    oldValue, actual, requested, currentSpirit)), false);
+            return 1;
+        }
         source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
                 "已更新 %s：%d → %d", field.label, oldValue, value)), false);
         return 1;
@@ -173,10 +182,16 @@ public final class TianjianCommands {
         }
         String oldGrade = SwordTier.fromIndex(data.tier()).displayName();
         String newGrade = SwordTier.fromIndex(newTier).displayName();
-        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+        String message = String.format(Locale.ROOT,
                 "已更新 品级：%s → %s（%d–%d → %d–%d，灵性 %d → %d，攻速 %s → %s）（成长字段已保留）",
                 oldGrade, newGrade, data.dmgMin(), data.dmgMax(), updated.dmgMin(), updated.dmgMax(),
-                data.spirit(), updated.spirit(), Fmt.two(oldSpeed), Fmt.two(newSpeed))), false);
+                data.spirit(), updated.spirit(), Fmt.two(oldSpeed), Fmt.two(newSpeed));
+        if (updated.spiritFloor() != data.spiritFloor()) {
+            message += String.format(Locale.ROOT, "（灵性下限 %d → %d，已随灵性下调）",
+                    data.spiritFloor(), updated.spiritFloor());
+        }
+        final String finalMessage = message;
+        source.sendSuccess(() -> Component.literal(finalMessage), false);
         return 1;
     }
 

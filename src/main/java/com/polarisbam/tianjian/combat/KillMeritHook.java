@@ -3,6 +3,7 @@ package com.polarisbam.tianjian.combat;
 import com.polarisbam.tianjian.TianjianConfig;
 import com.polarisbam.tianjian.TianjianMod;
 import com.polarisbam.tianjian.api.WarnOnce;
+import com.polarisbam.tianjian.command.TianjianTags;
 import com.polarisbam.tianjian.state.ModAttachments;
 import com.polarisbam.tianjian.state.MeritBand;
 import com.polarisbam.tianjian.state.MeritScale;
@@ -47,6 +48,12 @@ public final class KillMeritHook {
             return;
         }
         LivingEntity victim = event.getEntity();
+        // 最前面的短路：新木桩按 tianjian_dummy tag；名字兜底只为兼容 R-017 之前的旧木桩，新建木桩一律以 tag 为准。
+        // First short-circuit: new dummies use the tianjian_dummy tag; the name fallback is only for pre-R-017 dummies.
+        String customName = victim.getCustomName() == null ? null : victim.getCustomName().getString();
+        if (victim.getTags().contains(TianjianTags.DUMMY) || TianjianTags.DUMMY_NAME.equals(customName)) {
+            return;
+        }
         if (victim instanceof Player) {
             return;
         }
