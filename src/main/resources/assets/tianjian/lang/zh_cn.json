@@ -3,5 +3,6 @@
   "tianjian.configuration.section.tianjian.common.toml": "天剑 配置",
   "tianjian.configuration.section.tianjian.common.toml.title": "天剑 配置",
   "tianjian.configuration.enableDebugLog": "输出调试日志",
-  "item.tianjian.broken_sword": "断剑"
+  "item.tianjian.broken_sword": "断剑",
+  "tooltip.tianjian.sword_data": "品阶 %s · 灵性 %s/%s · 剑等 %s"
 }
