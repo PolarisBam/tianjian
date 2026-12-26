@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:evoker",
+    "minecraft:ravager",
+    "minecraft:elder_guardian",
+    "minecraft:piglin_brute",
+    "minecraft:wither_skeleton"
+  ]
+}

@@ -19,6 +19,8 @@ public final class TianjianConfig {
     public static final ModConfigSpec.BooleanValue CLAMP_ENABLED;
     public static final ModConfigSpec.ConfigValue<Double> CLAMP_MIN;
     public static final ModConfigSpec.ConfigValue<Double> CLAMP_MAX;
+    public static final ModConfigSpec.DoubleValue SPEED_PER_SWIFT;
+    public static final ModConfigSpec.DoubleValue MAX_ATTACK_SPEED;
     public static final ModConfigSpec.IntValue INITIAL_MERIT;
     public static final ModConfigSpec.IntValue GAIN_TIER_1;
     public static final ModConfigSpec.IntValue GAIN_TIER_2;
@@ -47,6 +49,15 @@ public final class TianjianConfig {
         CLAMP_MAX = BUILDER
                 .comment("伤害比值夹取上限。 / Upper clamp bound for the damage ratio.")
                 .define("clampMax", 1.3);
+        BUILDER.pop();
+
+        BUILDER.push("combat");
+        SPEED_PER_SWIFT = BUILDER
+                .comment("每点 swift 增加的攻速（次/秒）。 / Attack speed gained per swift point (attacks/sec).")
+                .defineInRange("speedPerSwift", 0.05, 0.0, 1.0);
+        MAX_ATTACK_SPEED = BUILDER
+                .comment("攻速上限（次/秒）；默认 2.0 受原版 invulnerableTime 约束，6.0 为以后自管无敌帧留口。 / Attack speed cap (attacks/sec); default 2.0 is bounded by vanilla invulnerableTime, 6.0 leaves room for future custom i-frames.")
+                .defineInRange("maxAttackSpeed", 2.0, 1.6, 6.0);
         BUILDER.pop();
 
         BUILDER.push("merit");

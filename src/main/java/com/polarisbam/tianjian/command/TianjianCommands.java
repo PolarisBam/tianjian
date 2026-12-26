@@ -1,0 +1,344 @@
+package com.polarisbam.tianjian.command;
+
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.polarisbam.tianjian.TianjianConfig;
+import com.polarisbam.tianjian.TianjianMod;
+import com.polarisbam.tianjian.api.TianjianAPI;
+import com.polarisbam.tianjian.combat.DamagePreview;
+import com.polarisbam.tianjian.combat.DefaultDamageFormula;
+import com.polarisbam.tianjian.data.BladeType;
+import com.polarisbam.tianjian.data.SwordAttributes;
+import com.polarisbam.tianjian.data.SwordData;
+import com.polarisbam.tianjian.data.SwordGrades;
+import com.polarisbam.tianjian.data.SwordTier;
+import com.polarisbam.tianjian.state.ModAttachments;
+import com.polarisbam.tianjian.state.MeritScale;
+import com.polarisbam.tianjian.state.PlayerStats;
+import com.polarisbam.tianjian.state.SwordPath;
+import java.util.Locale;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.event.RegisterCommandsEvent;
+
+/**
+ * /tianjian 命令树：stats 只读查看，path 查询/设定道途。
+ * The /tianjian command tree: read-only stats and path query/set.
+ */
+public final class TianjianCommands {
+
+    private TianjianCommands() {
+        // 工具类，不允许实例化。 / Utility class; not instantiable.
+    }
+
+    /**
+     * 注册 stats 与 path；literal 子命令会自动提供 TAB 补全。
+     * Registers stats and path; literal subcommands automatically provide tab completion.
+     */
+    public static void onRegisterCommands(RegisterCommandsEvent event) {
+        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("tianjian");
+        root.then(Commands.literal("stats")
+                .requires(source -> source.hasPermission(2))
+                .executes(TianjianCommands::stats));
+
+        LiteralArgumentBuilder<CommandSourceStack> path = Commands.literal("path")
+                .executes(TianjianCommands::pathQuery);
+        path.then(Commands.literal("righteous")
+                .executes(context -> setPath(context, SwordPath.RIGHTEOUS)));
+        path.then(Commands.literal("demonic")
+                .executes(context -> setPath(context, SwordPath.DEMONIC)));
+        root.then(path);
+
+        LiteralArgumentBuilder<CommandSourceStack> set = Commands.literal("set")
+                .requires(source -> source.hasPermission(2));
+        set.then(Commands.literal("tier")
+                .then(Commands.argument("value", IntegerArgumentType.integer(0, SwordTier.count() - 1))
+                        .executes(context -> setTier(context, IntegerArgumentType.getInteger(context, "value")))));
+        set.then(intSetCommand("spirit", 0, 100, IntField.SPIRIT));
+        set.then(intSetCommand("dmgMin", 1, 1000, IntField.DMG_MIN));
+        set.then(intSetCommand("dmgMax", 1, 1000, IntField.DMG_MAX));
+        LiteralArgumentBuilder<CommandSourceStack> damage = Commands.literal("damage");
+        damage.then(Commands.argument("min", IntegerArgumentType.integer(1, 1000))
+                .then(Commands.argument("max", IntegerArgumentType.integer(1, 1000))
+                        .executes(context -> setDamage(context,
+                                IntegerArgumentType.getInteger(context, "min"),
+                                IntegerArgumentType.getInteger(context, "max")))));
+        set.then(damage);
+        set.then(intSetCommand("swift", 0, 100, IntField.SWIFT));
+        set.then(intSetCommand("swordHeart", 0, 100, IntField.SWORD_HEART));
+        set.then(intSetCommand("spiritRhyme", 0, 100, IntField.SPIRIT_RHYME));
+        set.then(intSetCommand("edge", 0, 100, IntField.EDGE));
+        set.then(intSetCommand("guard", 0, 100, IntField.GUARD));
+        LiteralArgumentBuilder<CommandSourceStack> bladeType = Commands.literal("bladeType");
+        bladeType.then(Commands.literal("tian").executes(context -> setBladeType(context, BladeType.TIAN)));
+        bladeType.then(Commands.literal("xian").executes(context -> setBladeType(context, BladeType.XIAN)));
+        bladeType.then(Commands.literal("mo").executes(context -> setBladeType(context, BladeType.MO)));
+        set.then(bladeType);
+        root.then(set);
+
+        event.getDispatcher().register(root);
+        TianjianMod.LOGGER.info("[tianjian] command /tianjian registered");
+    }
+
+    private static LiteralArgumentBuilder<CommandSourceStack> intSetCommand(
+            String name, int min, int max, IntField field) {
+        return Commands.literal(name)
+                .then(Commands.argument("value", IntegerArgumentType.integer(min, max))
+                        .executes(context -> setInt(context, field, IntegerArgumentType.getInteger(context, "value"))));
+    }
+
+    private static int setInt(CommandContext<CommandSourceStack> context, IntField field, int value)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        SwordData data = TianjianAPI.getSwordData(stack);
+        if (data == null) {
+            source.sendFailure(Component.literal("主手没有剑数据"));
+            return 0;
+        }
+        if (field == IntField.DMG_MIN && value > data.dmgMax()) {
+            source.sendFailure(Component.literal("dmgMin 必须 <= dmgMax（当前 " + data.dmgMax() + "）"));
+            return 0;
+        }
+        if (field == IntField.DMG_MAX && value < data.dmgMin()) {
+            source.sendFailure(Component.literal("dmgMax 必须 >= dmgMin（当前 " + data.dmgMin() + "）"));
+            return 0;
+        }
+        int oldValue = field.get(data);
+        SwordData updated = field.with(data, value);
+        if (!TianjianAPI.setSwordData(stack, updated)) {
+            source.sendFailure(Component.literal("无法更新主手物品"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "已更新 %s：%d → %d", field.label, oldValue, value)), false);
+        return 1;
+    }
+
+    private static int setTier(CommandContext<CommandSourceStack> context, int newTier)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        SwordData data = TianjianAPI.getSwordData(stack);
+        if (data == null) {
+            source.sendFailure(Component.literal("主手没有剑数据"));
+            return 0;
+        }
+        SwordData updated = SwordGrades.of(newTier, data.bladeType());
+        double oldSpeed = SwordAttributes.attackSpeed(data);
+        double newSpeed = SwordAttributes.attackSpeed(updated);
+        if (!TianjianAPI.setSwordData(stack, updated)) {
+            source.sendFailure(Component.literal("无法更新主手物品"));
+            return 0;
+        }
+        String oldGrade = SwordTier.fromIndex(data.tier()).displayName();
+        String newGrade = SwordTier.fromIndex(newTier).displayName();
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "已更新 品级：%s → %s（%d–%d → %d–%d，灵性 %d → %d，攻速 %.2f → %.2f）",
+                oldGrade, newGrade, data.dmgMin(), data.dmgMax(), updated.dmgMin(), updated.dmgMax(),
+                data.spirit(), updated.spirit(), oldSpeed, newSpeed)), false);
+        return 1;
+    }
+
+    private static int setDamage(CommandContext<CommandSourceStack> context, int min, int max)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        SwordData data = TianjianAPI.getSwordData(stack);
+        if (data == null) {
+            source.sendFailure(Component.literal("主手没有剑数据"));
+            return 0;
+        }
+        if (min > max) {
+            source.sendFailure(Component.literal("dmgMin 必须 <= dmgMax"));
+            return 0;
+        }
+        SwordData updated = new SwordData(data.tier(), data.spirit(), data.spiritFloor(), data.bladeType(),
+                data.swordLevel(), data.swordHeart(), data.spiritRhyme(), data.edge(), data.swift(), data.guard(),
+                data.minForgeTimes(), data.speedForgeTimes(), min, max);
+        if (!TianjianAPI.setSwordData(stack, updated)) {
+            source.sendFailure(Component.literal("无法更新主手物品"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "已更新 伤害区间：%d–%d → %d–%d", data.dmgMin(), data.dmgMax(), min, max)), false);
+        return 1;
+    }
+
+    private static int setBladeType(CommandContext<CommandSourceStack> context, BladeType newBlade)
+            throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        SwordData data = TianjianAPI.getSwordData(stack);
+        if (data == null) {
+            source.sendFailure(Component.literal("主手没有剑数据"));
+            return 0;
+        }
+        BladeType oldBlade = data.bladeType();
+        SwordData updated = new SwordData(data.tier(), data.spirit(), data.spiritFloor(), newBlade,
+                data.swordLevel(), data.swordHeart(), data.spiritRhyme(), data.edge(), data.swift(), data.guard(),
+                data.minForgeTimes(), data.speedForgeTimes(), data.dmgMin(), data.dmgMax());
+        if (!TianjianAPI.setSwordData(stack, updated)) {
+            source.sendFailure(Component.literal("无法更新主手物品"));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                "已更新 bladeType：%s → %s", oldBlade.displayName(), newBlade.displayName())), false);
+        return 1;
+    }
+
+    private enum IntField {
+        TIER("tier"),
+        SPIRIT("spirit"),
+        DMG_MIN("dmgMin"),
+        DMG_MAX("dmgMax"),
+        SWIFT("swift"),
+        SWORD_HEART("swordHeart"),
+        SPIRIT_RHYME("spiritRhyme"),
+        EDGE("edge"),
+        GUARD("guard");
+
+        private final String label;
+
+        IntField(String label) {
+            this.label = label;
+        }
+
+        private int get(SwordData data) {
+            return switch (this) {
+                case TIER -> data.tier();
+                case SPIRIT -> data.spirit();
+                case DMG_MIN -> data.dmgMin();
+                case DMG_MAX -> data.dmgMax();
+                case SWIFT -> data.swift();
+                case SWORD_HEART -> data.swordHeart();
+                case SPIRIT_RHYME -> data.spiritRhyme();
+                case EDGE -> data.edge();
+                case GUARD -> data.guard();
+            };
+        }
+
+        private SwordData with(SwordData data, int value) {
+            int tier = this == TIER ? value : data.tier();
+            int spirit = this == SPIRIT ? value : data.spirit();
+            int dmgMin = this == DMG_MIN ? value : data.dmgMin();
+            int dmgMax = this == DMG_MAX ? value : data.dmgMax();
+            int swift = this == SWIFT ? value : data.swift();
+            int swordHeart = this == SWORD_HEART ? value : data.swordHeart();
+            int spiritRhyme = this == SPIRIT_RHYME ? value : data.spiritRhyme();
+            int edge = this == EDGE ? value : data.edge();
+            int guard = this == GUARD ? value : data.guard();
+            return new SwordData(tier, spirit, data.spiritFloor(), data.bladeType(), data.swordLevel(), swordHeart,
+                    spiritRhyme, edge, swift, guard, data.minForgeTimes(), data.speedForgeTimes(), dmgMin, dmgMax);
+        }
+    }
+
+    private static int pathQuery(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        SwordPath path = ModAttachments.getPath(player);
+        source.sendSuccess(() -> Component.literal("道途：" + path.displayName()), false);
+        return 1;
+    }
+
+    private static int setPath(CommandContext<CommandSourceStack> context, SwordPath path) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ModAttachments.PathSetResult result = ModAttachments.setPath(player, path);
+        switch (result) {
+            case INITIALIZED -> {
+                int initial = TianjianConfig.INITIAL_MERIT.get();
+                int signed = path == SwordPath.RIGHTEOUS ? initial : -initial;
+                source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                        "道途已定：%s（功德 %s）", path.displayName(), MeritScale.format(signed))), false);
+            }
+            case CHANGED -> source.sendSuccess(() -> Component.literal(String.format(Locale.ROOT,
+                    "道途已改：%s（功德不变）", path.displayName())), false);
+            case ALREADY_SET -> source.sendFailure(Component.literal("道途已定，不能更改"));
+            case CHANGE_DISABLED -> source.sendFailure(Component.literal("配置禁止更改道途"));
+            case INVALID -> source.sendFailure(Component.literal("无法设定该道途"));
+        }
+        return result.success() ? 1 : 0;
+    }
+
+    private static int stats(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        CommandSourceStack source = context.getSource();
+        ServerPlayer player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        SwordData data = TianjianAPI.getSwordData(stack);
+        if (data == null) {
+            source.sendSuccess(() -> Component.literal("主手没有剑数据"), false);
+            return 1;
+        }
+
+        float p = data.gradeMultiplier();
+        double scale = DefaultDamageFormula.effectiveExponentScale();
+        int spiritForMath = Math.max(0, data.spirit());
+        double exponent = 1.0 + spiritForMath / scale;
+        String itemId = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        String line1 = String.format(Locale.ROOT, "%s (%d/%d, 倍率 ×%.2f) · 物品 %s",
+                data.displayName(), data.tier(), SwordTier.count(), p, itemId);
+        double base = player.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        DamagePreview preview = DamagePreview.of(data, base);
+        String line2 = String.format(Locale.ROOT, "伤害区间 %d–%d → 满蓄 %.2f–%.2f（期望 %.2f）",
+                data.dmgMin(), data.dmgMax(), preview.min(), preview.max(), preview.expected());
+        String line3 = data.spirit() < 0
+                ? String.format(Locale.ROOT, "灵性 %d（负值按 0 计算，指数 %.2f）", data.spirit(), exponent)
+                : String.format(Locale.ROOT, "灵性 %d（指数 1+S/%.1f = %.2f）", data.spirit(), scale, exponent);
+        String line4 = String.format(Locale.ROOT, "剑心 %d · 灵韵 %d · 锋锐 %d · 轻盈 %d · 护手 %d",
+                data.swordHeart(), data.spiritRhyme(), data.edge(), data.swift(), data.guard());
+        String line5 = String.format(Locale.ROOT, "锻造 普通×%d · 攻速×%d · 剑等级 %d · 最低灵性 %d",
+                data.minForgeTimes(), data.speedForgeTimes(), data.swordLevel(), data.spiritFloor());
+        String clampText = switch (TianjianAPI.clampState()) {
+            case ON -> String.format(Locale.ROOT, "开启(%.2f~%.2f)",
+                    TianjianConfig.CLAMP_MIN.get(), TianjianConfig.CLAMP_MAX.get());
+            case INVALID -> "配置非法已忽略";
+            case OFF -> "关闭";
+        };
+        double attackSpeed = player.getAttributeValue(Attributes.ATTACK_SPEED);
+        String line6 = String.format(Locale.ROOT, "剑型 %s · 当前公式 %s · 夹取 %s · 攻速 %.2f",
+                bladeName(data.bladeType()), TianjianAPI.currentFormula().id(), clampText,
+                attackSpeed);
+        PlayerStats playerStats = ModAttachments.getStats(player);
+        String line7 = String.format(Locale.ROOT, "功德 %s（%s）· 累计击杀 %d",
+                MeritScale.format(playerStats.merit()),
+                MeritScale.bandOf(playerStats.merit()).displayName(), playerStats.kills());
+        String line8 = "道途：" + playerStats.path().displayName();
+
+        source.sendSuccess(() -> Component.literal(line1), false);
+        source.sendSuccess(() -> Component.literal(line2), false);
+        source.sendSuccess(() -> Component.literal(line3), false);
+        source.sendSuccess(() -> Component.literal(line4), false);
+        source.sendSuccess(() -> Component.literal(line5), false);
+        source.sendSuccess(() -> Component.literal(line6), false);
+        source.sendSuccess(() -> Component.literal(line7), false);
+        source.sendSuccess(() -> Component.literal(line8), false);
+        String line9 = String.format(Locale.ROOT, "理论 DPS（满蓄）≈ %.2f · 攻速 %.2f",
+                preview.expected() * attackSpeed, attackSpeed);
+        source.sendSuccess(() -> Component.literal(line9), false);
+        source.sendSuccess(() -> Component.translatable("tianjian.stats.high_damage_note"), false);
+        return 10;
+    }
+
+    private static String bladeName(BladeType bladeType) {
+        if (bladeType == null) {
+            return "未知";
+        }
+        return switch (bladeType) {
+            case TIAN -> "天剑";
+            case XIAN -> "仙剑";
+            case MO -> "魔剑";
+        };
+    }
+}

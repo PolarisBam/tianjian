@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:creeper",
+    "minecraft:enderman",
+    "minecraft:blaze",
+    "minecraft:witch",
+    "minecraft:magma_cube",
+    "minecraft:ghast"
+  ]
+}
