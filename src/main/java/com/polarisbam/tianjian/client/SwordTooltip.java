@@ -10,6 +10,7 @@ import com.polarisbam.tianjian.state.MeritScale;
 import com.polarisbam.tianjian.state.ModAttachments;
 import com.polarisbam.tianjian.state.PlayerStats;
 import com.polarisbam.tianjian.state.SwordPath;
+import com.polarisbam.tianjian.util.Fmt;
 import java.util.Locale;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.component.DataComponents;
@@ -132,11 +133,10 @@ public final class SwordTooltip {
     }
 
     private static String format(double value) {
-        return String.format(Locale.ROOT, "%.2f", value);
+        return Fmt.two(value);
     }
 
     private static String formatPercent(double percent) {
-        String text = String.format(Locale.ROOT, "%.1f", percent);
-        return text.endsWith(".0") ? text.substring(0, text.length() - 2) : text;
+        return Fmt.percent1(percent);
     }
 }

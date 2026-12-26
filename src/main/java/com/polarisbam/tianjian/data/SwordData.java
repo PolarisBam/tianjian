@@ -29,9 +29,12 @@ public record SwordData(
 
     /** 全部 14 个字段均持久化的 Codec；dmgMin/dmgMax 缺省时补 6/10 兼容 R-003 存档。 / Codec that persists all 14 fields; dmgMin/dmgMax default to 6/10 so R-003 saves still decode. */
     public static final Codec<SwordData> CODEC = RecordCodecBuilder.create(instance -> instance.group(
-            // 兼容旧档：旧 0–14 直接夹到 0–4（旧 15 档就近落到五档）；新写入保持 0–4。
-            // Legacy compatibility: old 0–14 tiers clamp to 0–4; new writes remain 0–4.
-            Codec.INT.xmap(t -> Mth.clamp(t, 0, SwordTier.count() - 1), t -> t)
+            // R-016 旧 15 档等距映射（0–2→0 / 3–5→1 / 6–8→2 / 9–11→3 / 12–14→4）；
+            // 新写入使用旧刻度代表值 0,3,6,9,12，decode 才能无损回到 0–4。（若 encode 原样写 0–4，重载会被再次映射）
+            // R-016 equidistant 15→5 mapping; new writes store canonical old-scale representatives (0,3,6,9,12)
+            // so decode round-trips losslessly (identity encode would remap new 0–4 values on reload).
+            Codec.INT.xmap(t -> Mth.clamp(t * SwordTier.count() / 15, 0, SwordTier.count() - 1),
+                            t -> t * 15 / SwordTier.count())
                     .fieldOf("tier").forGetter(SwordData::tier),
             Codec.intRange(0, 100).fieldOf("spirit").forGetter(SwordData::spirit),
             Codec.intRange(0, 100).fieldOf("spiritFloor").forGetter(SwordData::spiritFloor),
@@ -105,6 +108,15 @@ public record SwordData(
     public SwordData clampSpirit() {
         int clampedSpirit = Math.max(spiritFloor, Math.min(spirit, 100));
         return new SwordData(tier, clampedSpirit, spiritFloor, bladeType, swordLevel, swordHeart,
+                spiritRhyme, edge, swift, guard, minForgeTimes, speedForgeTimes, dmgMin, dmgMax);
+    }
+
+    /**
+     * R-016：只替换基础五项（tier / dmgMin / dmgMax / spirit / swift），其余成长字段原样保留。
+     * R-016: replaces only the five base fields (tier / dmgMin / dmgMax / spirit / swift); growth fields stay untouched.
+     */
+    public SwordData withBase(int tier, int dmgMin, int dmgMax, int spirit, int swift) {
+        return new SwordData(tier, spirit, spiritFloor, bladeType, swordLevel, swordHeart,
                 spiritRhyme, edge, swift, guard, minForgeTimes, speedForgeTimes, dmgMin, dmgMax);
     }
 
