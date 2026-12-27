@@ -1,136 +1,42 @@
-# tools —— 模板工具脚本
+# tools 脚本说明
 
-这个目录是模板的"脚手架层"，两个脚本覆盖日常 90% 的操作。**脚本本身不含任何项目专属名称**，可以直接跟着模板复制走。
+本工程只有一个脚本：`build.ps1`。
+
+> 模板改名脚本 `init-project.ps1` **不在这里**——它属于模板母本
+> [`E:\DSHWork\neoforgeItem`](https://github.com/PolarisBam/neoforgeItem)。
+> 本工程已改名完成，再跑改名脚本会重命名包和资源目录，等于毁掉现有代码。
 
 ---
 
-## 1. `init-project.ps1` —— 把模板变成独立工程
-
-做六件事：改 `gradle.properties` 的 mod_id / mod_name / mod_group_id、改 Java 包名与主类名（含文件名）、重命名 `assets/<modid>` 与 `data/<modid>`、同步更新 build.gradle / mods.toml / README / docs 里的旧名称、**切换 git 仓库身份**、清掉 `build\` 与 `.gradle\`。
+## `build.ps1` —— 一条命令构建
 
 ```powershell
-# 最常用：clone 模板后直接跑，用「当前目录名」当 mod_id，并切断与模板的 git 联系
-.\tools\init-project.ps1
-
-# 终端自定义名称，并直接绑定新仓库
-.\tools\init-project.ps1 -ModId pixel_trader -ModName "Pixel Trader" `
-    -GitRemote https://github.com/you/pixel_trader.git
-
-# 只换显示名，包名和 git 都不动
-.\tools\init-project.ps1 -ModName "宝可梦交易台" -SkipGit
-
-# 想保留模板的提交历史
-.\tools\init-project.ps1 -KeepGitHistory
+.\tools\build.ps1              # 检查 + 构建（缓存齐全时全程离线）
+.\tools\build.ps1 -Run         # 构建完直接启动客户端
+.\tools\build.ps1 -Data        # 构建完跑数据生成（runData）
+.\tools\build.ps1 -Online      # 强制联网（升 NeoForge / 加依赖时）
 ```
 
-参数规则：
-- `-ModId` 必须匹配 `^[a-z][a-z0-9_]{1,63}$`，非法字符自动转下划线；
-- 不传 `-ModName` 时自动把 `pokemon_trader` 转成 `Pokemon Trader`；
-- 不传 `-MainClass` 时按 `PascalCase(ModId)` 生成，已经在 `Mod` 结尾就不重复追加（`demo_mod` → `DemoMod`，`poketrader` → `PoketraderMod`）；
-- 包名 = `GroupId.ModId`，主类、配置类、客户端类会跟着一起改名；
-- 脚本末尾会做一致性自检（mod_id / 主类 MODID / package / mods.toml 占位符 / 资源目录），有问题会列出并以退出码 1 结束。
-
-### git 处理（防覆盖模板）
-
-`git clone` 模板后，`origin` 指向模板仓库，直接 `commit + push` 会覆盖模板。脚本默认这样处理：
-
-| 场景 | 行为 |
+| 参数 | 作用 |
 |---|---|
-| 默认（有 `.git`） | **删除 `.git` 重新 init** → 提交 `template: <名字> 基线` 到 `main` → 切到 `mod/<modid>` 开发分支 |
-| 默认（无 `.git`） | 同上，直接 `git init` 并建立两条分支 |
-| `-GitRemote <url>` | 初始化后把 `origin` 设为该地址，并提示首推命令 |
-| `-KeepGitHistory` | 不删历史，只创建 `mod/<modid>` 分支；origin 若仍指向模板会黄色告警 |
-| `-SkipGit` | 完全不碰 git |
+| `-Online` | 强制联网。默认"缓存齐全就离线" |
+| `-Run` | 构建完成后 `runClient` |
+| `-Data` | 构建完成后 `runData` |
+| `-Dir <路径>` | 工程根目录，默认当前目录 |
 
-**安全拦截**：如果工作区有未提交改动，默认模式会直接中止（退出码 2），避免删 `.git` 时把改动一起丢掉。确认可以丢弃时加 `-Force`；或者先提交再重跑。
+### 它做三件事
 
-> 注意：`-KeepGitHistory` 不会自动改 origin。若仓库本来就是你自己 fork 的模板，这个模式更合适。
+1. **查 JDK 21** —— 找不到就直接报错，不会偷偷退回 JDK 8/17
+2. **查离线缓存** —— `~\.gradle\caches\modules-2` 里的 NeoForge 构件、`neoformruntime\assets` 里的资源；缺了自动放弃 `--offline` 并提示缺什么
+3. **构建** → `build` → `prepareClientRun` → 打印产物 jar 路径
 
----
+### 常见失败
 
-## 2. `build.ps1` —— 一键检查 + 构建
-
-```powershell
-# 默认：用完缓存就离线构建，然后生成客户端运行类路径
-.\tools\build.ps1
-
-# 强制联网（新增依赖、换 NeoForge 补丁版本时用）
-.\tools\build.ps1 -Online
-
-# 构建完直接启动客户端
-.\tools\build.ps1 -Run
-
-# 构建 + 数据生成
-.\tools\build.ps1 -Data
-```
-
-脚本执行的检查：
-
-| 检查项 | 处理方式 |
+| 现象 | 处理 |
 |---|---|
-| JDK 21 | 依次探测 `JAVA_HOME`、`E:\jdk21`、`D:\jdk21`、`C:\Program Files\Eclipse Adoptium` 等，命中 21 就临时设置 `JAVA_HOME`；找不到直接报错退出 |
-| neoforge 构件缓存 | 校验 `modules-2` 里 6 个必需文件（pom / module / universal / userdev / sources / **moddev-config.json**） |
-| Minecraft 资源缓存 | 校验 `neoformruntime\assets\objects` 存在且文件数正常 |
-| 构建模式 | 缓存齐 → `--offline`；缓存缺 → 自动转联网并提示缺什么 |
+| `Could not resolve` / `No cached version ... available for offline mode` | 缓存缺件。把**完整缺失坐标**贴出来，加 `-Online` 补一次 |
+| 构建卡住不动 | `.\gradlew.bat --stop` 再重试，**不要盲跑第三次** |
+| JDK 版本不对 | 设 `$env:JAVA_HOME="E:\jdk21"` 再跑 |
+| 两个客户端互相抢 run 目录 | 一次只允许**一个** `runClient` |
 
-输出：`build\libs\<mod_id>-<version>.jar`，并打印耗时。
-
----
-
-## 3. 模板套用完整流程
-
-### 方式 A：clone（推荐，模板在 GitHub 上）
-
-```powershell
-# ① 克隆模板到新项目目录（目录名会成为默认 mod_id）
-git clone https://github.com/PolarisBam/neoforgeItem.git E:\ideaHome\newmod
-Set-Location E:\ideaHome\newmod
-
-# ② 初始化：自动切断与模板仓库的 git 联系，切到 mod/newmod 分支
-.\tools\init-project.ps1 -ModName "New Mod"
-
-# ③ 新建你自己的远端仓库后，绑定并首推
-git remote add origin https://github.com/you/newmod.git
-git push -u origin main
-git push -u origin mod/newmod
-
-# ④ 一键构建（缓存已热，默认离线）
-.\tools\build.ps1
-```
-
-### 方式 B：本地复制目录
-
-```powershell
-Copy-Item -Recurse E:\ideaHome\poketrader E:\ideaHome\newmod
-Set-Location E:\ideaHome\newmod
-.\tools\init-project.ps1 -ModName "New Mod"   # 自带 .git 时会自动重来一遍
-.\tools\build.ps1
-```
-
-首次在一台机器上用模板，需要先让缓存热起来一次：
-
-```powershell
-.\tools\build.ps1 -Online
-```
-
-跑通之后，同一台机器上后续所有模组工程都可以纯离线（`--offline`）构建。
-
----
-
-## 4. 分支约定
-
-```
-main              纯模板基线，不写业务代码
-mod/<modid>       每个模组的开发分支
-```
-
-- 模板改进（`tools/`、`build.gradle` 等公共文件）回 `main` 后，用 `git checkout main -- tools/` 单独同步到各开发分支，**不要整分支 merge**（改名差异会导致全仓库冲突）；
-- 每个模组建议一个独立克隆目录，这样目录名 = modid，`init-project.ps1` 零参数即可。
-
----
-
-## 5. 脚本改造约定
-
-- 两个脚本都支持 `-Dir`，可以从任意目录对指定工程执行；
-- 文本替换只处理 `.java/.gradle/.properties/.toml/.json/.md/.txt/.yml` 这类文本，跳过 `build`、`.gradle`、`.git`、`.idea`、`run`、`out`、`tools` 目录；
-- 脚本内不写死任何项目名（唯一出现 `poketrader` 的地方是 `build.ps1` 里的示例注释）。
+离线构建的原理、缓存备份与迁移见 [`../docs/离线构建指南.md`](../docs/离线构建指南.md)。

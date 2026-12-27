@@ -44,11 +44,8 @@ NeoForge 1.21.1 模组工程。**默认没有网络，一律离线构建；未�
 3. `src/main/resources/assets/<mod_id>/`、`data/<mod_id>/` 目录名
 4. `src/main/templates/META-INF/neoforge.mods.toml` → 用 `${mod_id}` 占位符，由 `generateModMetadata` 展开，**不用手改**
 
-不许手工散改，一律走脚本：
-
-```powershell
-.\tools\init-project.ps1 -ModId 新modid -ModName "新显示名" -GroupId com.xxx
-```
+不许手工散改。模板改名脚本 `init-project.ps1` **只存在于模板母本** `E:\DSHWork\neoforgeItem\tools\`，本工程早已改名完成，**不含该脚本、也不要再跑它**（重跑会重命名包与资源目录，等于毁掉现有代码）。
+真要再开一个新工程：从母本复制 → 在母本副本里跑一次改名 → 再建仓库。
 
 ## 4. 职责边界
 
@@ -93,10 +90,11 @@ NeoForge 1.21.1 模组工程。**默认没有网络，一律离线构建；未�
 ├─ gradle.properties         版本号 + 模组元信息（mod_id / mod_name / mod_group_id）
 ├─ gradle/wrapper/           wrapper（jar 已提交，离线必需）
 ├─ settings.gradle           插件仓库 + toolchain 解析
-├─ docs/离线构建指南.md       无代理环境的构建、缓存备份与迁移
+├─ docs/
+│  ├─ 工程结构说明.md         包分层、数据流、加新剑要动哪几处
+│  └─ 离线构建指南.md         无代理环境的构建、缓存备份与迁移
 ├─ tools/
 │  ├─ build.ps1              一键检查 + 构建（-Run / -Online）
-│  ├─ init-project.ps1       模板改名：mod_id / 包名 / 主类 / 资源目录 + 切断模板 git
 │  └─ README.md              脚本用法
 └─ src/main/
    ├─ java/com/<作者>/<modid>/   源码
@@ -132,7 +130,7 @@ NeoForge 1.21.1 模组工程。**默认没有网络，一律离线构建；未�
 
 1. **开工顺序**：读 `.loop/next-task.md` → 读 `.loop/state.md` → 再动手。
    任务描述与本文件冲突时，**任务文件优先**（它是本轮的最新指令）。
-   `DEV-STATE.md` **已停用**，不要再读也不要更新它（内容已过期到 R-001 时代）
+   `DEV-STATE.md` **已于 2026-12-27 删除**（曾落后 19 轮，旧内容归档在 `.loop/history/`）。状态只认 `.loop/`
 2. **收工必做**：写 `.loop/report.md` + 复制到 `.loop/history/`。没写 = 没完成
 3. 汇报里必须贴**验证命令的原始输出片段**，不许只写"成功"
 4. `.loop/` 不入版本库（已在 `.gitignore`），不要提交它，也不要把里面的内容搬进 `README`
